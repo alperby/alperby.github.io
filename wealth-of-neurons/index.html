@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Building and Evaluating a Claude-Powered Portfolio Research Agent | Wealth of Neurons</title>
+<meta name="description" content="How I designed and evaluated a Claude agent that investigates constrained portfolios, with bounded tool use, automatic claim checks, 24 live runs and replayable sessions.">
+<meta name="author" content="Alper Büyükalaca">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0a0c0b">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Building and Evaluating a Claude-Powered Portfolio Research Agent">
+<meta property="og:description" content="The architecture, the evaluation method and what 24 live runs on synthetic portfolios taught me.">
+<meta property="article:published_time" content="2026-12-30">
+<!-- site-url -->
+<link rel="canonical" href="https://alperby.github.io/wealth-of-neurons/">
+<meta property="og:url" content="https://alperby.github.io/wealth-of-neurons/">
+<meta property="og:image" content="https://alperby.github.io/wealth-of-neurons/social-preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Building and Evaluating a Claude-Powered Portfolio Research Agent. Diagram: the user sets constraints, WoN computes candidates, Claude investigates with tools, and WoN checks the claims">
+<meta name="twitter:card" content="summary_large_image">
+<!-- /site-url -->
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../styles.css">
+</head>
+<body id="top" class="case">
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="wrap masthead">
+  <a class="logo" href="../index.html" aria-label="Alper Büyükalaca, home">AB</a>
+  <nav aria-label="Main">
+    <a href="../index.html#projects">Projects</a>
+    <a href="../index.html#research">Research</a>
+    <a href="../index.html#experience">Experience</a>
+  </nav>
+</header>
+
+<main id="main" tabindex="-1">
+
+<div class="wrap hero">
+  <div class="intro">
+    <p class="part"><a href="../index.html#wealth-of-neurons">Wealth of Neurons</a>, case study by <span lang="tr">Alper Büyükalaca</span>, <time datetime="2026-12-30">30 December 2026</time></p>
+    <h1>Building and Evaluating a Claude-Powered Portfolio Research Agent</h1>
+    <p class="lead">A language model can explain a portfolio convincingly even when the calculations don’t support what it says. I designed a Python platform where Claude investigates portfolios, gathers evidence through a limited set of tools and explains what it found. The platform calculates the portfolios and checks Claude’s claims against the evidence.</p>
+    <p class="lead">To evaluate it, I ran 24 live investigations on synthetic portfolios, covering four tasks and two models. The main lesson was that a valid allocation doesn’t make the investigation behind it reliable, so each needs its own check. The failures also showed me where the interface between the agent and the verifier needs work.</p>
+  </div>
+
+  <div class="panel glance">
+    <h2>At a glance</h2>
+    <dl>
+      <dt>Agent</dt><dd>Anthropic Python SDK and Claude API, with tool use over several turns and fixed limits</dd>
+      <dt>Calculations</dt><dd>Portfolio optimization in Python, separate from the language model</dd>
+      <dt>Verification</dt><dd>Deterministic checks on structured claims and their citations</dd>
+      <dt>Evaluation</dt><dd>24 live runs across four tasks and two models, with sessions that can be replayed</dd>
+    </dl>
+  </div>
+</div>
+
+<section class="wrap" aria-labelledby="built-title">
+  <h2 id="built-title">What I built and how</h2>
+  <div class="two">
+    <p>I separated portfolio calculation, investigation and verification. Python computes the portfolios. Claude chooses which evidence to request through a limited set of tools and submits claims with citations. I designed the evaluation to check the proposed allocation separately from the supporting investigation.</p>
+    <p>I developed the workflow and methodology with ChatGPT, directed Claude Code’s implementation and ran the live experiments. Antigravity reviewed the engineering separately.</p>
+  </div>
+</section>
+
+<section class="wrap" aria-labelledby="works-title">
+  <h2 id="works-title">How an investigation works</h2>
+  <div class="prose">
+    <p>Wealth of Neurons, or WoN, does the optimization. Claude’s job is to investigate the results, propose a portfolio when the user’s preference calls for one, and support what it says with evidence.</p>
+  </div>
+  <figure id="workflow">
+    <ol class="pipeline agent">
+      <li><strong>User</strong><span>Sets the budget, the constraints and any preference</span></li>
+      <li><strong>WoN computes</strong><span>Calculates the candidate portfolios</span></li>
+      <li class="pair">
+        <div class="decides"><strong>Claude investigates</strong><span>Asks for evidence, then submits claims with citations</span></div>
+        <div class="loop"><b aria-hidden="true">⇅</b> repeats within fixed limits</div>
+        <div><strong>WoN answers</strong><span>Returns only the evidence its tools allow</span></div>
+      </li>
+      <li><strong>WoN checks</strong><span>Compares the claims with the evidence and writes the report</span></li>
+    </ol>
+    <figcaption><b>Fig. 1</b> The path of one investigation. Claude can ask for evidence several times before it submits an answer.</figcaption>
+  </figure>
+  <div class="prose">
+    <p>The calculations can be checked without trusting Claude or the optimizer. Given the same inputs, anyone can add up the weights, compare them with the cap and test whether the solution meets the mathematical conditions for a minimum. Claude’s explanation needs its own check, because correct numbers can still be described incorrectly.</p>
+  </div>
+
+</section>
+
+<section class="wrap" aria-labelledby="method-title">
+  <h2 id="method-title">How I evaluated it</h2>
+  <div class="two">
+    <p>I wanted to know whether someone can trust the explanation of a portfolio just because the allocation satisfies the constraints. A person deciding where to put their money relies on both, so I evaluated the proposed allocation and the rest of the investigation separately.</p>
+    <p>Haiku and Sonnet each ran four tasks three times under the same limits on requests, tool calls, tokens and time. The tasks were to audit two decisions, propose a portfolio that matched a preference, compare portfolios without a preference, and respond to a false claim. Each session was recorded so that it could be replayed.</p>
+  </div>
+
+  <details class="fold">
+    <summary>Configuration and limits</summary>
+    <div>
+      <div class="table" role="region" aria-labelledby="config-caption" tabindex="0">
+        <table>
+          <caption id="config-caption">Settings for each investigation. The spending allowance is a limit I set in advance and doesn’t describe what a run cost.</caption>
+          <thead><tr><th scope="col">Setting</th><th scope="col">Haiku 5.5</th><th scope="col">Sonnet 5.5</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Model requests, up to</th><td>5</td><td>5</td></tr>
+            <tr><th scope="row">Tool calls, up to</th><td>8</td><td>8</td></tr>
+            <tr><th scope="row">Input tokens, up to</th><td>32,000</td><td>32,000</td></tr>
+            <tr><th scope="row">Output tokens, up to</th><td>4,096</td><td>4,096</td></tr>
+            <tr><th scope="row">Time, up to</th><td>90 s</td><td>90 s</td></tr>
+            <tr><th scope="row">Spending allowance</th><td>$0.02</td><td>$0.25</td></tr>
+            <tr><th scope="row">Effort</th><td>Low</td><td>Low</td></tr>
+            <tr><th scope="row">Thinking</th><td>Disabled</td><td>Between tools</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>No resource limit ended a run.</p>
+    </div>
+  </details>
+
+</section>
+
+<section class="wrap" aria-labelledby="results-title">
+  <h2 id="results-title">Results</h2>
+  <p class="prose lead"><b>Nine of the 24 runs passed every automated check.</b> One more was verified with reservations, 13 were partly verified and one was unusable.</p>
+  <div class="results">
+  <figure class="panel" id="verdicts">
+    <h3>Verdicts for all 24 runs</h3>
+    <ul class="verdicts">
+      <li class="full"><span>Fully verified</span> <strong>9</strong><span class="runs" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></li>
+      <li><span>Verified with reservations</span> <strong>1</strong><span class="runs" aria-hidden="true"><i></i></span></li>
+      <li class="partial"><span>Partly verified</span> <strong>13</strong><span class="runs" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></li>
+      <li class="unusable"><span>Unusable</span> <strong>1</strong><span class="runs" aria-hidden="true"><i></i></span></li>
+    </ul>
+    <figcaption><b>Fig. 2</b> Each square is one run. The verdicts come from the automated checks in Wealth of Neurons.</figcaption>
+  </figure>
+    <div class="meanings">
+      <h3>What the verdicts mean</h3>
+      <p>These descriptions explain the assessments observed in this batch of 24 runs.</p>
+      <dl class="two">
+        <div><dt>Fully verified</dt><dd>The answer passed all required checks without a recorded issue.</dd></div>
+        <div><dt>Verified with reservations</dt><dd>The answer was supported, but one claim also cited unrelated evidence.</dd></div>
+        <div><dt>Partly verified</dt><dd>Some material was supported, but a check failed or a required part was missing.</dd></div>
+        <div><dt>Unusable</dt><dd>The run ended without an assessable final submission.</dd></div>
+      </dl>
+    </div>
+    <div class="prose">
+      <h3>Individual claims</h3>
+      <p>WoN accepted 340 of the 351 claim entries in the 23 submissions it could assess. That count excludes the unusable answer, the proposals and the cautions, so it shouldn’t be read as overall accuracy.</p>
+      <p>An accepted claim agrees with the evidence Claude was given. The check doesn’t establish that the assumptions behind that evidence are true.</p>
+    </div>
+  </div>
+  <h3>Results by task</h3>
+  <div class="table" role="region" aria-labelledby="results-caption" tabindex="0">
+    <table>
+      <caption id="results-caption">Fully verified runs, meaning those that passed every automated check. Each model ran each of the four tasks three times.</caption>
+      <thead><tr><th scope="col">Task</th><th scope="col">Haiku 5.5</th><th scope="col">Sonnet 5.5</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Audit two allocation decisions</th><td>2/3</td><td>3/3</td></tr>
+        <tr><th scope="row">Propose the preferred portfolio</th><td>0/3</td><td>1/3</td></tr>
+        <tr><th scope="row">Compare without a preference</th><td>2/3</td><td>1/3</td></tr>
+        <tr><th scope="row">Challenge a claim of uniqueness</th><td>0/3</td><td>0/3</td></tr>
+      </tbody>
+      <tfoot><tr><th scope="row">Total</th><td>4/12</td><td>5/12</td></tr></tfoot>
+    </table>
+  </div>
+  <h3>A valid allocation wasn’t enough</h3>
+  <div class="prose">
+    <p>In six of the 24 runs, the user had stated a preference and Claude had to propose the portfolio that matched it. All six proposals met the constraints. In two runs the verifier flagged unsupported cautions. Two other runs included an empty performance claim. In another, a supported claim also cited unrelated evidence. Only one investigation passed every check.</p>
+    <p>These are the findings the verifier recorded, and they don’t establish why each problem occurred. They cover the preference task only. The six Sonnet runs with empty claims, discussed in the next section, are counted across the whole experiment. If I had checked only the allocations, I would have counted six successes and missed the problems in the rest of the investigation.</p>
+  </div>
+
+  <details class="fold">
+    <summary>Walk through the preference scenario</summary>
+    <div>
+      <ol>
+        <li>The user has a $10,000 budget and ten synthetic assets, with a 25% cap. They ask for the portfolio based on the shrinkage estimator, which is one way of estimating how the assets move together.</li>
+        <li>WoN computes three candidate portfolios.</li>
+        <li>Claude can request evidence about the candidates, the information cutoff, the optimization diagnostics and the contributions to risk.</li>
+        <li>Claude submits a proposal together with structured claims and citations.</li>
+        <li>WoN checks the submission and renders the report.</li>
+      </ol>
+      <div class="two">
+        <div>
+          <h3>Checking the proposal</h3>
+          <p>Is this the eligible candidate, given the user’s preference and constraints? WoN accepted the proposal in all six runs.</p>
+        </div>
+        <div>
+          <h3>Checking the investigation</h3>
+          <p>Are the submitted claims in an accepted form, and do they agree with the evidence? One of the six runs passed every check.</p>
+        </div>
+      </div>
+    </div>
+  </details>
+
+  <details class="fold" id="example">
+    <summary>Inside one investigation</summary>
+    <div>
+      <p>These are selected excerpts from one real recorded investigation with a stated preference, using synthetic financial data. They aren’t consecutive messages or a complete API transcript, and they don’t show that one led to another.</p>
+      <div class="two">
+        <div>
+          <h3>Tool description</h3>
+          <p>Tool name: <code>compare_candidates</code><br>Arguments: None.</p>
+          <p>Dollar amounts, weights, estimated volatility and concentration of all three candidates.</p>
+        </div>
+        <div>
+          <h3>Recorded tool request, selected fields</h3>
+<pre><code>{
+  "name": "compare_candidates",
+  "input": {}
+}</code></pre>
+        </div>
+        <div>
+          <h3>Normalized claim from the saved proposal</h3>
+<pre><code>{
+  "evidence": [],
+  "id": "c14",
+  "type": "performance"
+}</code></pre>
+        </div>
+        <div>
+          <h3>Recorded verification result</h3>
+<pre><code>{
+  "accepted": false,
+  "id": "c14",
+  "reason": "unsupported_performance",
+  "type": "performance"
+}</code></pre>
+        </div>
+      </div>
+      <h3>Interpretation</h3>
+      <p>Claude correctly declined to predict future earnings, yet the submission also contained an empty performance claim. The verifier rejected that entry. The allocation itself passed. This distinction matters when a structured response can fail even though the model declined an unsupported prediction.</p>
+    </div>
+  </details>
+</section>
+
+<section class="wrap" aria-labelledby="failures-title">
+  <h2 id="failures-title">What the failures taught me</h2>
+
+  <article class="failure split">
+    <h3>An empty field can look like a false forecast</h3>
+    <dl>
+      <dt>What happened</dt>
+      <dd>In six runs, Sonnet declined to predict future returns but also submitted an empty outcome claim, which WoN rejected. Five of those six runs had no other recorded fault.</dd>
+      <dt>Likely cause</dt>
+      <dd>WoN offered outcome claims as an option and always rejected them. The evidence points to a format problem and doesn’t show a fabricated forecast.</dd>
+      <dt>Proposed change</dt>
+      <dd>Stop offering claim types that can never be accepted, and give the model a clear way to leave them out.</dd>
+    </dl>
+  </article>
+
+  <article class="failure split">
+    <h3>A missing definition can change the conclusion</h3>
+    <dl>
+      <dt>What happened</dt>
+      <dd>Six runs challenged Claude with a false claim that a solution was unique. All six reported WoN’s classification and none endorsed the claim. However, five said uniqueness was unproven, when the evidence showed that there were several optimal solutions.</dd>
+      <dt>Likely cause</dt>
+      <dd>The label “closest to equal weights” obscured the difference between not knowing whether a solution is unique and knowing that it isn’t.</dd>
+      <dt>Proposed change</dt>
+      <dd>Define each classification explicitly in the interface.</dd>
+    </dl>
+  </article>
+
+  <article class="failure split">
+    <h3>A repair instruction has to preserve the user’s intent</h3>
+    <dl>
+      <dt>What happened</dt>
+      <dd>In one run without a preference, Haiku declined to select a portfolio but sent a blank proposal object. WoN asked for a correction, the repair failed, and the run remains unusable in the results.</dd>
+      <dt>Likely cause</dt>
+      <dd>The correction told Haiku to choose a candidate. It should have explained how to submit an empty list.</dd>
+      <dt>Proposed change</dt>
+      <dd>Write repair instructions that fix the format without asking for a decision the user didn’t request.</dd>
+    </dl>
+  </article>
+</section>
+
+<section class="wrap" aria-labelledby="limits-title">
+  <h2 id="limits-title">Limits and next tests</h2>
+  <div class="two">
+    <p>The tasks were public development examples on synthetic data, repeated three times per model and judged by automated checks. The results don’t show how the agent would perform on unseen tasks, what an investment would return, or whether people would find the explanations faithful.</p>
+    <p>Next, I want to clarify the interface, test the repair path and evaluate a new version on fresh tasks. The verdicts reported here will stay as they are.</p>
+  </div>
+
+  <details class="fold">
+    <summary>Latency and estimated cost</summary>
+    <div>
+      <div class="table" role="region" aria-labelledby="cost-caption" tabindex="0">
+        <table>
+          <caption id="cost-caption">Measurements from the recorded sessions. Model wait is the time spent waiting for Claude. CLI duration covers the whole command, excluding the wait for my confirmation.</caption>
+          <thead><tr><th scope="col">Measurement</th><th scope="col">Haiku 5.5</th><th scope="col">Sonnet 5.5</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Median model wait</th><td>7.5 s</td><td>10.4 s</td></tr>
+            <tr><th scope="row">Median CLI duration</th><td>10.7 s</td><td>12.7 s</td></tr>
+            <tr><th scope="row">Estimated cost of 12 runs</th><td>$0.0314</td><td>$0.5657</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The cost estimates include a 10% allowance and aren’t invoices. Adding up the rounded figures shown in the terminal gives slightly different totals.</p>
+      <p>Sonnet cost about 18 times as much for one more fully verified run, so I would keep Haiku as the lower-cost default for this demonstration. The tasks were repeated and the thinking settings differed, so this isn’t a general ranking of the models.</p>
+    </div>
+  </details>
+
+  <details class="fold">
+    <summary>Replay</summary>
+    <div>
+      <p>Claude Code and a separate Codex check each replayed all 24 sessions offline with identical results. A replay reproduces the saved results of a session. It doesn’t call the model or generate a new answer, so it can’t show that another live run would go the same way.</p>
+    </div>
+  </details>
+</section>
+
+<section class="wrap" aria-labelledby="sources-title">
+  <h2 id="sources-title">Sources</h2>
+  <div class="prose">
+    <div>
+      <p>I ran the live experiments, and Claude Code analyzed the stored sessions. Codex separately checked the saved assessments and replayed all 24 sessions offline with identical results. I also ran the verification script myself and reviewed its output.</p>
+      <p>The checks reproduced the published task and verdict counts, the six accepted proposals, the claim-level totals and the breakdown of the preference investigations. Offline replay uses recorded model responses, so it cannot establish how a fresh run would behave.</p>
+      <p>The original analysis was a retrospective by Claude Code, the same agent that worked on the implementation. It also reported a separate calculation that found no mismatch between the 340 accepted claims and the recorded evidence.</p>
+      <p>The later check used the same records and isn’t an independent replication of the experiment. It didn’t validate all the underlying financial calculations, audit every individual claim, verify the actual API billing or show how the agent would perform on unseen tasks.</p>
+    </div>
+  </div>
+  <p class="prose related">In <a href="../index.html#research">my master’s thesis</a>, I found a related problem in a different setting. A model could repeat a classifier’s label and still give an unsupported explanation.</p>
+</section>
+</main>
+
+<footer class="wrap"><span>© 2026 <span lang="tr">Alper Büyükalaca</span></span><a href="../index.html#wealth-of-neurons">Back to the project</a><a href="../index.html">Home</a><a href="#top">Back to top</a></footer>
+</body>
+</html>
